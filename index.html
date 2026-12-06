@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Infinite Zoom Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: quiet awe, a living illustration you can wander through at every scale
+   IDEA a powers-of-ten scale bar you ride up and down, each stop a drawn world that is alive
+   PICTURE the whole screen is the current level's scene, drawn and animated, in layers of depth
+   COLOUR each level owns its ground colour; one warm gold accent marks where you are and what you picked
+   TYPE Sora light for titles and the scale readout, Sora for text
+   LAYOUT scale rail on the left, title top left, info card right (bottom sheet on phones), fact card bottom left, controls bottom right */
+:root{color-scheme:dark;--bg:#041017;--ink:#eaf6f4;--dim:#a9c4c4;--acc:#ffcf5c;--panel:rgba(5,16,22,.86);--line:rgba(170,220,220,.26)}
+html,body{height:100%;margin:0}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Sora,system-ui,sans-serif;overflow:hidden;transition:background .8s}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#c.drag{cursor:grabbing}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scrim{position:fixed;left:0;right:0;top:0;height:170px;z-index:1;pointer-events:none;background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0))}
+.rail{position:fixed;left:0;top:0;bottom:0;width:92px;display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px;background:linear-gradient(90deg,rgba(0,0,0,.6),rgba(0,0,0,0));z-index:3}
+.rail ol{list-style:none;margin:6px 0;padding:0;flex:1;display:flex;flex-direction:column-reverse;justify-content:space-between;position:relative;width:100%}
+.rail ol::before{content:'';position:absolute;left:50%;top:13px;bottom:13px;width:2px;background:var(--line);transform:translateX(-1px)}
+.rail li{display:flex;justify-content:center;position:relative}
+.tk{width:44px;height:26px;background:none;border:0;cursor:pointer;position:relative;color:var(--dim);padding:0}
+.tk::before{content:'';position:absolute;left:50%;top:50%;width:14px;height:2px;background:currentColor;transform:translate(-50%,-50%);border-radius:2px}
+.tk:hover::before{width:20px;background:var(--ink)}
+.tk span{position:absolute;left:48px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:13px;opacity:0;pointer-events:none;background:var(--panel);padding:3px 9px;border-radius:6px;transition:opacity .15s;color:var(--ink)}
+.tk span small{color:var(--dim);margin-left:5px}
+/* scale labels open as a drawer: a dark panel slides in behind them and the text panels step aside */
+.rail::before{content:'';position:absolute;top:0;bottom:0;left:0;width:300px;background:linear-gradient(90deg,rgba(4,8,14,.94) 0,rgba(4,8,14,.9) 70%,rgba(4,8,14,0));opacity:0;transition:opacity .25s;pointer-events:none;z-index:-1}
+.head,.fact,.hint{transition:transform .3s cubic-bezier(.2,.7,.2,1),opacity .4s}
+@media(hover:hover) and (min-width:701px){
+  /* only the scale itself opens the drawer, not the -, + or Play buttons; the open drawer's names are clickable */
+  #lv::after{content:'';position:absolute;top:0;bottom:0;left:0;width:0;z-index:-1}
+  #lv:hover::after{width:270px}
+  .rail:has(#lv:hover)::before,.rail:has(.tk:focus-visible)::before{opacity:1}
+  body:has(#lv:hover) :is(.head,.fact,.hint),body:has(.tk:focus-visible) :is(.head,.fact,.hint){transform:translateX(200px)}
+  #lv:hover .tk span,.rail:has(.tk:focus-visible) .tk span{opacity:.82;pointer-events:auto;cursor:pointer}}
+.tk:hover span,.tk:focus-visible span{opacity:1;background:var(--acc);color:#12100a}.tk:hover span small{color:#3a3218}
+#mk{position:absolute;left:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 6px rgba(255,207,92,.2);pointer-events:none;top:50%}
+.rb{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(5,16,22,.7);cursor:pointer;font-size:20px;line-height:1;display:grid;place-items:center}
+.rb:hover{background:rgba(60,100,110,.7)}
+.rb[aria-pressed=true]{background:var(--acc);color:#111;border-color:var(--acc)}
+.head{position:fixed;left:108px;top:16px;z-index:2;pointer-events:none;max-width:calc(100vw - 130px);text-shadow:0 2px 14px rgba(0,0,0,.7)}
+.head h1{font-weight:300;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.head h1 b{font-weight:300;color:var(--acc);font-size:.62em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.head p{margin:6px 0 0;color:var(--dim);font-size:14px}
+.head::before{content:'';position:absolute;inset:-60px -120px -40px -90px;background:radial-gradient(closest-side,rgba(3,6,12,.72),rgba(3,6,12,0));z-index:-1}
+.note{display:inline-block;margin-top:8px;font-size:13px;color:#111;background:var(--acc);border-radius:20px;padding:2px 10px}
+.note:empty{display:none}
+.fact{position:fixed;left:108px;bottom:16px;z-index:2;width:min(460px,calc(100vw - 300px));background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px;font-size:14px;max-height:42vh;overflow:auto;transition:opacity .4s}
+.fact b{display:block;color:var(--acc);font-weight:600;margin-bottom:2px}
+.fact blockquote{margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--line);font-style:italic;color:#e9e2cf}
+.fact blockquote a{display:block;font-style:normal;color:var(--dim);font-size:13px;margin-top:3px}
+.fact.fade{opacity:0}
+.ctl{position:fixed;right:16px;bottom:16px;z-index:2;display:flex;gap:8px;align-items:center}
+.ctl .rb{border-radius:12px}
+.hint{position:fixed;left:108px;top:128px;z-index:2;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;color:var(--dim);transition:opacity .6s;pointer-events:none}
+#info{position:fixed;right:16px;top:16px;width:min(350px,calc(100vw - 130px));z-index:4;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 20px 18px;backdrop-filter:blur(8px);transform:translateX(calc(100% + 30px));transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+#info.on{transform:none}
+#info h2{margin:0 36px 2px 0;font-weight:600;font-size:22px;line-height:1.15}
+#info .sz{color:var(--dim);font-size:13px;margin:0 0 10px}
+#info p{margin:0 0 12px;font-size:15px}
+#info .wow{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:0}
+#info .wow b{color:var(--acc);display:block;font-size:13px}
+#info .wow:has(span:empty){display:none}
+.x{position:absolute;right:10px;top:10px;width:36px;height:36px;border:0;background:none;cursor:pointer;font-size:22px;color:var(--dim);border-radius:8px}
+#set{position:fixed;right:16px;bottom:76px;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;width:260px;display:none}
+#set.on{display:block}
+#set h3{margin:0 0 10px;font-size:15px;font-weight:600}
+#set label{display:flex;gap:10px;align-items:center;min-height:40px;cursor:pointer;font-size:15px}
+#set input{width:20px;height:20px;accent-color:var(--acc)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translate(-50%,20px);opacity:0;z-index:6;background:#eaf6f4;color:#041017;padding:8px 16px;border-radius:10px;font-size:14px;transition:.3s;pointer-events:none;max-width:calc(100vw - 40px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.fmore{display:none}
+@media(max-width:700px){
+.rail{width:62px}.head{left:72px}.hint{left:72px;top:118px;max-width:calc(100vw - 88px)}
+.fact{left:72px;width:calc(100vw - 88px);bottom:72px;max-height:26vh}
+#info{left:8px;right:8px;top:auto;bottom:8px;width:auto;transform:translateY(calc(100% + 30px))}
+#info.on~.fact{display:none}
+.tk span{display:none}
+/* phone: the card shows the fact; the source opens on request so the scene stays visible */
+.fact{max-height:none;overflow:visible;padding:10px 14px;bottom:70px}
+.fact blockquote{display:none}
+.fact.open blockquote{display:block}
+.fmore{display:block;margin-top:6px;padding:4px 0;background:none;border:0;color:var(--acc);font:inherit;font-size:13px;cursor:pointer}
+#fq[style*="none"]~.fmore{display:none}
+.head h1{font-size:30px}
+}
+/* setting: hide the "At this scale" fact. The source, if shown, then stands alone; with both off the card goes */
+body.nofact .fact>b,body.nofact #ft,body.nofact .fmore{display:none}
+body.nofact .fact blockquote{display:block;margin:0;padding:0;border:0}
+body.nofact.nosrc .fact{display:none}
+@media(prefers-reduced-motion:reduce){#info,.fact,body{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Illustrated scene of the current zoom level. Drag or use arrow keys to move, click things to learn about them."></canvas>
+<div class="scrim"></div>
+<nav class="rail" aria-label="Zoom levels">
+  <button class="rb" id="up" aria-label="Zoom out one level" title="Zoom out one level">−</button>
+  <ol id="lv"><div id="mk"></div></ol>
+  <button class="rb" id="dn" aria-label="Zoom in one level" title="Zoom in one level">+</button>
+  <button class="rb" id="play" aria-label="Play through all levels" title="Play through all levels" aria-pressed="false">▶</button>
+</nav>
+<div class="head"><h1><span id="nm">The cell</span> <b id="ex">10⁻⁵ m</b></h1><p id="sb"></p><span class="note" id="nt"></span></div>
+<div class="hint" id="hint">Drag or use arrow keys to walk. Scroll or pinch to zoom. Click anything.</div>
+<aside id="info" aria-live="polite"><button class="x" id="ix" aria-label="Close">×</button><h2 id="ih"></h2><p class="sz" id="is"></p><p id="id"></p><p class="wow"><b>Mind-blowing fact</b><span id="iw"></span></p></aside>
+<div class="fact" id="fc"><b>At this scale</b><span id="ft"></span><blockquote id="fq"><span id="fqt"></span><a id="fqr" href="#" target="_blank" rel="noopener"></a></blockquote><button class="fmore" id="fmore" aria-expanded="false">Show the source</button></div>
+<div class="ctl">
+  <button class="rb" id="zo" aria-label="Zoom out within this level">⊖</button>
+  <button class="rb" id="zi" aria-label="Zoom in within this level">⊕</button>
+  <button class="rb" id="pa" aria-label="Pause motion">❚❚</button>
+  <button class="rb" id="gear" aria-label="Settings" aria-expanded="false">⚙</button>
+</div>
+<div id="set" role="dialog" aria-label="Settings"><h3>Settings</h3>
+  <label><input type="checkbox" id="optFact" checked> Show “At this scale” facts</label>
+  <label><input type="checkbox" id="optSrc" checked> Show Jewish sources</label>
+  <label><input type="checkbox" id="optMotion" checked> Animate processes</label>
+</div>
+<div id="toast" role="status"></div>
+<script src="content.js"></script>
+<script src="app.js"></script>
+<script src="levels/quarks.js"></script><script src="levels/atom.js"></script><script src="levels/dna.js"></script><script src="levels/cell.js"></script>
+<script src="levels/earth.js"></script>
+<script src="levels/solar.js"></script><script src="levels/tiny.js"></script><script src="levels/hand.js"></script><script src="levels/person.js"></script><script src="levels/city.js"></script><script src="levels/stars.js"></script><script src="levels/milky.js"></script><script src="levels/clusters.js"></script><script src="levels/universe.js"></script>
+<script>window.Z&&Z.start();
+(function(){const f=document.getElementById('fc'),b=document.getElementById('fmore');
+  b.onclick=e=>{e.stopPropagation();const o=f.classList.toggle('open');b.textContent=o?'Hide the source':'Show the source';b.setAttribute('aria-expanded',o)};
+  if(matchMedia('(hover: none)').matches)document.getElementById('hint').textContent='Drag to walk. Pinch to zoom. Tap anything.'})()</script>
+</body>
+</html>
